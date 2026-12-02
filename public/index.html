@@ -35,74 +35,21 @@
 
 <body class="photo-page" data-page-intro="pending">
     <nav class="photo-nav">
-        <a href="/" class="photo-nav-item photo-nav-brand" data-intro>
-            <div id="logo" aria-hidden="true"></div>
-            <span class="photo-nav-title">Paul Matheson</span>
-        </a>
-
-        <a class="theme-toggle-link photo-nav-theme-mobile" data-intro aria-label="Toggle theme">
+        <div class="photo-nav-links" data-intro-controls>
+            <a href="/" class="photo-nav-link is-current" aria-current="page">Gallery</a>
+            <a href="/about.html" class="photo-nav-link">About</a>
+        </div>
+        <a class="theme-toggle-link photo-nav-theme" data-intro aria-label="Toggle theme">
             <ion-icon name="sunny-outline" class="theme-toggle-icon"></ion-icon>
         </a>
-
-        <button class="menu-button" id="menu-button" type="button" data-intro aria-expanded="false"
-            aria-controls="slideNav" aria-label="Menu">
-            <span class="bar1"></span>
-            <span class="bar2"></span>
-            <span class="bar3"></span>
-        </button>
-
-        <div class="sidebar" id="slideNav" role="dialog" aria-modal="true" aria-label="Menu">
-            <div class="sidebar-links" id="sidebar-links">
-                <a href="/" class="item">Gallery</a>
-                <a href="/about.html" class="item">About</a>
-                <ul id="socialIcons">
-                    <li>
-                        <a href="https://github.com/paulmatheson" target="_blank" rel="noopener">
-                            <ion-icon name="logo-github"></ion-icon>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="https://codepen.io/illpill/" target="_blank" rel="noopener">
-                            <ion-icon name="logo-codepen"></ion-icon>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="https://www.linkedin.com/in/mathesonpaul/" target="_blank" rel="noopener">
-                            <ion-icon name="logo-linkedin"></ion-icon>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="https://www.instagram.com/illpill_photo/" target="_blank" rel="noopener">
-                            <ion-icon name="logo-instagram"></ion-icon>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="https://twitter.com/illpill" target="_blank" rel="noopener">
-                            <ion-icon name="logo-twitter"></ion-icon>
-                        </a>
-                    </li>
-                </ul>
-                <a class="theme-toggle-link">
-                    <ion-icon name="sunny-outline" class="theme-toggle-icon"></ion-icon>
-                </a>
-            </div>
-        </div>
-
-        <div class="photo-nav-desktop header-nav" data-intro-controls>
-            <a href="/about.html" class="photo-nav-item">
-                <span class="photo-nav-title">About</span>
-            </a>
-            <a class="theme-toggle-link photo-nav-theme" aria-label="Toggle theme">
-                <ion-icon name="sunny-outline" class="theme-toggle-icon"></ion-icon>
-            </a>
-        </div>
     </nav>
     <main class="photo-main">
         <header class="photo-header">
-            <div class="photo-header-top">
-                <h1 class="photo-title" data-intro>
-                    <span class="photo-title-line">Photography</span>
-                </h1>
+            <div class="photo-hero" data-intro>
+                <a href="/" class="photo-hero-mark" aria-label="Paul Matheson">
+                    <img src="images/avatar-photoport.png" alt="" width="547" height="533">
+                </a>
+                <h1 class="visually-hidden">Photography</h1>
             </div>
             <nav class="photo-index" id="photo-index" aria-label="Photo categories" hidden></nav>
         </header>
