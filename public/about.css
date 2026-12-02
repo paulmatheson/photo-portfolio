@@ -13,11 +13,11 @@
 
 .about-copy {
   margin: 0;
-  font-family: "Inter", "Segoe UI", sans-serif;
-  font-size: 15px;
-  font-weight: 300;
-  line-height: 1.65;
-  color: var(--photo-muted);
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--photo-text);
 }
 
 .about-copy + .about-copy {
