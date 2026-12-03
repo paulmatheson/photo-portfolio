@@ -54,6 +54,97 @@ const parseCaption = (title) => {
   };
 };
 
+const safeAreaBottom = () => {
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;pointer-events:none;height:env(safe-area-inset-bottom,0px)";
+  document.body.appendChild(probe);
+  const height = probe.offsetHeight;
+  probe.remove();
+  return height;
+};
+
+// Keep the open lightbox inside the screen the user can actually see, and
+// stop touch/wheel gestures from scrolling the page underneath it.
+const bindLightboxToVisibleViewport = (grid) => {
+  let locked = false;
+  let scrollY = 0;
+  let frame = 0;
+  const safeBottom = safeAreaBottom();
+
+  const place = () => {
+    const viewport = window.visualViewport;
+    const top = viewport ? viewport.offsetTop : 0;
+    const height = viewport ? viewport.height : window.innerHeight;
+
+    document.querySelectorAll(".lg-backdrop").forEach((el) => {
+      el.style.top = `${top}px`;
+      el.style.height = `${height}px`;
+    });
+    document.querySelectorAll(".lg-outer").forEach((el) => {
+      el.style.top = `${top}px`;
+      el.style.height = `${Math.max(height - safeBottom, 0)}px`;
+    });
+  };
+
+  const schedulePlace = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(place);
+  };
+
+  const blockBackgroundScroll = (event) => {
+    if (!locked) return;
+    event.preventDefault();
+  };
+
+  const lock = () => {
+    if (locked) return;
+    scrollY = window.scrollY;
+    locked = true;
+    document.documentElement.classList.add("lg-scroll-lock");
+    const body = document.body;
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
+    place();
+    window.visualViewport?.addEventListener("resize", schedulePlace);
+    window.visualViewport?.addEventListener("scroll", schedulePlace);
+    document.addEventListener("touchmove", blockBackgroundScroll, {
+      passive: false,
+    });
+    document.addEventListener("wheel", blockBackgroundScroll, {
+      passive: false,
+    });
+  };
+
+  const unlock = () => {
+    if (!locked) return;
+    locked = false;
+    cancelAnimationFrame(frame);
+    window.visualViewport?.removeEventListener("resize", schedulePlace);
+    window.visualViewport?.removeEventListener("scroll", schedulePlace);
+    document.removeEventListener("touchmove", blockBackgroundScroll);
+    document.removeEventListener("wheel", blockBackgroundScroll);
+    document.querySelectorAll(".lg-backdrop, .lg-outer").forEach((el) => {
+      el.style.top = "";
+      el.style.height = "";
+    });
+    const body = document.body;
+    body.style.position = "";
+    body.style.top = "";
+    body.style.left = "";
+    body.style.right = "";
+    body.style.width = "";
+    document.documentElement.classList.remove("lg-scroll-lock");
+    window.scrollTo(0, scrollY);
+  };
+
+  grid.addEventListener("lgBeforeOpen", lock);
+  grid.addEventListener("lgAfterClose", unlock);
+};
+
 const getThumbSize = (photo) => {
   const width = Number(photo.width);
   const height = Number(photo.height);
@@ -359,9 +450,15 @@ async function init() {
       controls: true,
       counter: false,
       download: false,
+      hideScrollbar: true,
       thumbnail: true,
       plugins: [lgThumbnail],
     });
+
+    // lightGallery sizes itself to the layout viewport, which on mobile is
+    // taller than the visible screen, so the thumbnail strip sits below the
+    // fold. It also leaves the page scrollable on touch devices.
+    bindLightboxToVisibleViewport(grid);
 
     photoIndex?.addEventListener("click", async (event) => {
       const button = event.target.closest(".photo-index-button");

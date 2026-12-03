@@ -548,6 +548,24 @@ html[data-theme="dark"]:has(.photo-page) {
   }
 }
 
+/* Lightbox — the strip of thumbnails is anchored to the bottom of a
+   full-viewport layer. 100% / 100vh is the layout viewport, which mobile
+   browsers draw taller than the visible screen. */
+html.lg-scroll-lock,
+html.lg-scroll-lock body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body.photo-page .lg-backdrop,
+body.photo-page .lg-outer {
+  height: 100svh;
+}
+
+body.photo-page .lg-outer {
+  height: calc(100svh - env(safe-area-inset-bottom, 0px));
+}
+
 @media (min-width: 900px) {
   .photo-page {
     --photo-gutter: 24px;
