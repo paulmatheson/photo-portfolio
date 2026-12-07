@@ -1,6 +1,6 @@
 import { animateEntrance } from "./pageIntro.js";
 
-const GALLERY_BATCH_SIZE = 10;
+const GALLERY_BATCH_SIZE = 12;
 // Matches the c_limit width used for thumbUrl in functions/getPhotos.js.
 const GALLERY_THUMB_MAX_WIDTH = 600;
 
