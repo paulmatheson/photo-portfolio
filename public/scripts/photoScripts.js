@@ -99,15 +99,19 @@ const bindLightboxToVisibleViewport = (grid) => {
 
   const lock = () => {
     if (locked) return;
+    const body = document.body;
+    // Pin the border box before overflow:hidden drops the scrollbar. A
+    // percentage width would grow to the new viewport and the masonry tiles,
+    // which are also percentages, would widen and overlap.
+    const width = body.getBoundingClientRect().width;
     scrollY = window.scrollY;
     locked = true;
-    document.documentElement.classList.add("lg-scroll-lock");
-    const body = document.body;
+    body.style.boxSizing = "border-box";
+    body.style.width = `${width}px`;
     body.style.position = "fixed";
     body.style.top = `-${scrollY}px`;
     body.style.left = "0";
-    body.style.right = "0";
-    body.style.width = "100%";
+    document.documentElement.classList.add("lg-scroll-lock");
     place();
     window.visualViewport?.addEventListener("resize", schedulePlace);
     window.visualViewport?.addEventListener("scroll", schedulePlace);
@@ -132,10 +136,10 @@ const bindLightboxToVisibleViewport = (grid) => {
       el.style.height = "";
     });
     const body = document.body;
+    body.style.boxSizing = "";
     body.style.position = "";
     body.style.top = "";
     body.style.left = "";
-    body.style.right = "";
     body.style.width = "";
     document.documentElement.classList.remove("lg-scroll-lock");
     window.scrollTo(0, scrollY);
@@ -450,7 +454,9 @@ async function init() {
       controls: true,
       counter: false,
       download: false,
-      hideScrollbar: true,
+      // The scroll lock above already freezes the page. lightGallery's own
+      // scrollbar compensation adds padding and changes the gallery width.
+      hideScrollbar: false,
       thumbnail: true,
       plugins: [lgThumbnail],
     });
