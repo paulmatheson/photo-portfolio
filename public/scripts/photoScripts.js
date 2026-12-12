@@ -54,6 +54,97 @@ const parseCaption = (title) => {
   };
 };
 
+const LABEL_COLUMN = "240px";
+const LABEL_GAP = 16;
+const LEFT_INSET = "72px";
+const MOBILE_LABEL_SPACE = 84;
+const TITLE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+let titleFade = null;
+
+const photoPlaque = () =>
+  document.querySelector(".photo-lightbox .lg-outer > .lg-sub-html");
+
+// Drop the title immediately so a slide change never shows it traveling.
+const hidePhotoTitle = () => {
+  titleFade?.cancel();
+  titleFade = null;
+  const plaque = photoPlaque();
+  if (!plaque) return;
+  plaque.style.opacity = "0";
+};
+
+const revealPhotoTitle = () => {
+  const plaque = photoPlaque();
+  if (!plaque || !plaque.textContent.trim()) return;
+
+  titleFade?.cancel();
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce || typeof plaque.animate !== "function") {
+    plaque.style.opacity = "1";
+    return;
+  }
+
+  plaque.style.opacity = "1";
+  titleFade = plaque.animate(
+    [
+      { opacity: 0, transform: "translateY(8px)", filter: "blur(2px)" },
+      { opacity: 1, transform: "none", filter: "blur(0px)" },
+    ],
+    { duration: 440, easing: TITLE_EASE, fill: "both" },
+  );
+};
+
+// Wide screens: every photo stays centered in the same frame, so a change of
+// picture does not slide sideways. The title is placed beside it while hidden.
+// Narrow screens: title centered in a band under the photo.
+const placePhotoPlaque = () => {
+  const outer = document.querySelector(".photo-lightbox .lg-outer");
+  const plaque = outer?.querySelector(":scope > .lg-sub-html");
+  const content = outer?.querySelector(".lg-content");
+  const image = outer?.querySelector(".lg-current .lg-image");
+  if (!outer || !plaque || !content) return;
+
+  const wide = window.matchMedia("(min-width: 800px)").matches;
+  const thumbHeight = outer.querySelector(".lg-thumb-outer")?.offsetHeight || 0;
+
+  content.style.left = "0";
+  content.style.bottom = `${thumbHeight}px`;
+
+  if (!wide) {
+    content.style.right = "0";
+    content.style.bottom = `${thumbHeight + MOBILE_LABEL_SPACE}px`;
+    plaque.dataset.placement = "below";
+    plaque.style.left = "0";
+    plaque.style.right = "0";
+    plaque.style.top = "";
+    plaque.style.width = "";
+    plaque.style.maxWidth = "";
+    plaque.style.bottom = `${thumbHeight}px`;
+    plaque.style.height = `${MOBILE_LABEL_SPACE}px`;
+    return;
+  }
+
+  content.style.left = LEFT_INSET;
+  content.style.right = LABEL_COLUMN;
+  if (!image || image.getBoundingClientRect().width < 2) return;
+
+  plaque.dataset.placement = "beside";
+  plaque.style.width = "max-content";
+  plaque.style.maxWidth = "200px";
+  plaque.style.height = "";
+  plaque.style.right = "auto";
+  plaque.style.bottom = "auto";
+
+  const outerRect = outer.getBoundingClientRect();
+  const imageRect = image.getBoundingClientRect();
+  const labelHeight = plaque.offsetHeight;
+  const labelLeft = imageRect.right - outerRect.left + LABEL_GAP;
+  const labelTop = imageRect.bottom - outerRect.top - labelHeight;
+  plaque.style.left = `${Math.round(labelLeft)}px`;
+  plaque.style.top = `${Math.round(labelTop)}px`;
+};
+
 const safeAreaBottom = () => {
   const probe = document.createElement("div");
   probe.style.cssText =
@@ -85,6 +176,7 @@ const bindLightboxToVisibleViewport = (grid) => {
       el.style.top = `${top}px`;
       el.style.height = `${Math.max(height - safeBottom, 0)}px`;
     });
+    placePhotoPlaque();
   };
 
   const schedulePlace = () => {
@@ -99,15 +191,19 @@ const bindLightboxToVisibleViewport = (grid) => {
 
   const lock = () => {
     if (locked) return;
+    const body = document.body;
+    // Pin the border box before overflow:hidden drops the scrollbar. A
+    // percentage width would grow to the new viewport and the masonry tiles,
+    // which are also percentages, would widen and overlap.
+    const width = body.getBoundingClientRect().width;
     scrollY = window.scrollY;
     locked = true;
-    document.documentElement.classList.add("lg-scroll-lock");
-    const body = document.body;
+    body.style.boxSizing = "border-box";
+    body.style.width = `${width}px`;
     body.style.position = "fixed";
     body.style.top = `-${scrollY}px`;
     body.style.left = "0";
-    body.style.right = "0";
-    body.style.width = "100%";
+    document.documentElement.classList.add("lg-scroll-lock");
     place();
     window.visualViewport?.addEventListener("resize", schedulePlace);
     window.visualViewport?.addEventListener("scroll", schedulePlace);
@@ -132,10 +228,10 @@ const bindLightboxToVisibleViewport = (grid) => {
       el.style.height = "";
     });
     const body = document.body;
+    body.style.boxSizing = "";
     body.style.position = "";
     body.style.top = "";
     body.style.left = "";
-    body.style.right = "";
     body.style.width = "";
     document.documentElement.classList.remove("lg-scroll-lock");
     window.scrollTo(0, scrollY);
@@ -447,10 +543,19 @@ async function init() {
     galleryLayout = createGalleryLayout();
 
     galleryLightbox = lightGallery(grid, {
+      addClass: "photo-lightbox",
+      // Keep the title on the lightbox itself so it can sit beside the photo
+      // instead of in the bottom caption bar.
+      appendSubHtmlTo: ".lg-outer",
+      // Crossfade photos. The default slide drags the title along with it.
+      mode: "lg-fade",
+      speed: 480,
       controls: true,
       counter: false,
       download: false,
-      hideScrollbar: true,
+      // The scroll lock above already freezes the page. lightGallery's own
+      // scrollbar compensation adds padding and changes the gallery width.
+      hideScrollbar: false,
       thumbnail: true,
       plugins: [lgThumbnail],
     });
@@ -459,6 +564,34 @@ async function init() {
     // taller than the visible screen, so the thumbnail strip sits below the
     // fold. It also leaves the page scrollable on touch devices.
     bindLightboxToVisibleViewport(grid);
+    let revealTimer = 0;
+    const placeSoon = () => {
+      requestAnimationFrame(() => placePhotoPlaque());
+    };
+    // Place the incoming photo while it is still fading in, then bring the
+    // title up only after it has a final position. A later image load fades
+    // the title again only if that position changed.
+    const settleTitle = () => {
+      placeSoon();
+      clearTimeout(revealTimer);
+      revealTimer = window.setTimeout(() => {
+        const plaque = photoPlaque();
+        const left = plaque?.style.left;
+        const top = plaque?.style.top;
+        placePhotoPlaque();
+        const moved =
+          plaque && (plaque.style.left !== left || plaque.style.top !== top);
+        if (plaque?.style.opacity === "0" || moved) revealPhotoTitle();
+      }, 40);
+    };
+    grid.addEventListener("lgBeforeSlide", () => {
+      hidePhotoTitle();
+      placeSoon();
+    });
+    grid.addEventListener("lgAfterOpen", settleTitle);
+    grid.addEventListener("lgAfterSlide", settleTitle);
+    grid.addEventListener("lgSlideItemLoad", settleTitle);
+    grid.addEventListener("lgContainerResize", placeSoon);
 
     photoIndex?.addEventListener("click", async (event) => {
       const button = event.target.closest(".photo-index-button");
