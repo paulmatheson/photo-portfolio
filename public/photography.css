@@ -566,6 +566,101 @@ body.photo-page .lg-outer {
   height: calc(100svh - env(safe-area-inset-bottom, 0px));
 }
 
+/* Open photo — light viewing room, picture left of center, title on the right. */
+.photo-lightbox .lg-backdrop {
+  background-color: var(--photo-bg, #f3eee6);
+}
+
+.photo-lightbox .lg-outer {
+  background: var(--photo-bg, #f3eee6);
+}
+
+.photo-lightbox .lg-toolbar .lg-icon,
+.photo-lightbox .lg-next,
+.photo-lightbox .lg-prev {
+  color: var(--photo-text, #1c1916);
+}
+
+.photo-lightbox .lg-next,
+.photo-lightbox .lg-prev {
+  /* The photo column is inset, so anchor the arrows to the lightbox itself. */
+  position: fixed;
+  top: 50%;
+  background-color: color-mix(in srgb, var(--photo-bg, #f3eee6) 88%, transparent);
+  border-radius: 999px;
+}
+
+.photo-lightbox .lg-prev {
+  left: 20px;
+  right: auto;
+}
+
+.photo-lightbox .lg-next {
+  right: 20px;
+  left: auto;
+}
+
+/* Match the page's ease instead of lightGallery's 0.1s fade. */
+.photo-lightbox .lg-outer.lg-css3.lg-fade .lg-item.lg-current,
+.photo-lightbox .lg-outer.lg-css3.lg-fade .lg-item.lg-next-slide,
+.photo-lightbox .lg-outer.lg-css3.lg-fade .lg-item.lg-prev-slide {
+  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-lightbox .lg-outer.lg-css3.lg-fade .lg-item.lg-current,
+  .photo-lightbox .lg-outer.lg-css3.lg-fade .lg-item.lg-next-slide,
+  .photo-lightbox .lg-outer.lg-css3.lg-fade .lg-item.lg-prev-slide {
+    transition: none;
+  }
+}
+
+.photo-lightbox .lg-outer .lg-thumb-outer,
+.photo-lightbox .lg-thumb-outer {
+  background-color: transparent;
+}
+
+.photo-lightbox .lg-outer .lg-thumb-item {
+  border-color: transparent;
+}
+
+.photo-lightbox .lg-outer .lg-thumb-item.active {
+  border-color: var(--photo-text, #1c1916);
+}
+
+.photo-lightbox .lg-sub-html {
+  position: absolute;
+  z-index: 1083;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 40px;
+  background: none;
+  background-image: none;
+  box-shadow: none;
+  color: var(--photo-text, #1c1916);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  pointer-events: none;
+  transition: none;
+}
+
+.photo-lightbox .lg-sub-html[data-placement="beside"] {
+  display: block;
+  width: max-content;
+  max-width: 200px;
+  padding: 0;
+}
+
+.photo-lightbox .lg-sub-html[data-placement="below"] {
+  text-align: center;
+}
+
 @media (min-width: 900px) {
   .photo-page {
     --photo-gutter: 24px;
