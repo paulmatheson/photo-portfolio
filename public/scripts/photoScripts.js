@@ -57,7 +57,7 @@ const parseCaption = (title) => {
 const LABEL_COLUMN = "240px";
 const LABEL_GAP = 16;
 const LEFT_INSET = "72px";
-const MOBILE_LABEL_SPACE = 84;
+const MOBILE_LABEL_SPACE = 108;
 const TITLE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 let titleFade = null;
@@ -376,6 +376,26 @@ async function init() {
       );
     };
 
+    const plaqueHtml = (photo) => {
+      const lines = [
+        `<span class="photo-plaque-title">${escapeHtml(photo.meta.caption)}</span>`,
+      ];
+
+      if (photo.camera) {
+        lines.push(
+          `<span class="photo-plaque-detail">Shot on ${escapeHtml(photo.camera)}</span>`,
+        );
+      }
+
+      if (photo.takenOn) {
+        lines.push(
+          `<span class="photo-plaque-detail">${escapeHtml(photo.takenOn)}</span>`,
+        );
+      }
+
+      return lines.join("");
+    };
+
     const getPhotoMarkup = (photo, { eager = false } = {}) => {
       const { caption, categoryKey, thumbSize } = photo.meta;
       const categoryAttr = categoryKey
@@ -392,7 +412,7 @@ async function init() {
         <a
           class="grid-item"
           data-src="${photo.fullUrl}"
-          data-sub-html="${escapeAttr(caption)}"${categoryAttr}
+          data-sub-html="${escapeAttr(plaqueHtml(photo))}"${categoryAttr}
         >
           <span class="grid-item-body">
             <img src="${photo.thumbUrl}"${sizeAttrs}${loadingAttr} decoding="async" alt="${escapeAttr(photo.alt || caption)}" />
