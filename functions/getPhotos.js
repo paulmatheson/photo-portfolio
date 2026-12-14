@@ -3,11 +3,16 @@ require("dotenv").config();
 const PHOTO_FOLDER = process.env.CLOUDINARY_PHOTO_FOLDER || "Portfolio";
 const GALLERY_THUMB_TRANSFORM = "c_limit,w_600/q_auto/f_auto";
 const GALLERY_FULL_TRANSFORM = "c_limit,w_2000/q_auto/f_auto";
+const LIBRARY_PAGE_SIZE = 100;
+const MAX_METADATA_IDS = 20;
+const DELIVERY_TYPES = new Set(["upload", "private", "authenticated"]);
+const CURSOR_PATTERN = /^[A-Za-z0-9+/=_-]{1,512}$/;
 const CACHE_HEADERS = {
   "Cache-Control": "public, max-age=300",
   "Netlify-CDN-Cache-Control":
     "public, max-age=3600, stale-while-revalidate=86400",
 };
+const NO_STORE = { "Cache-Control": "no-store" };
 
 const getContextValue = (custom, ...keys) => {
   if (!custom) return "";
@@ -68,40 +73,84 @@ const takenOnLabel = (metadata) => {
   }).format(date);
 };
 
-const embeddedMetadataFor = async (photos, cloudName, auth) => {
-  const concurrency = 20;
-  const metadata = new Map();
+const isPublicId = (id) =>
+  typeof id === "string" &&
+  id.length > 0 &&
+  id.length <= 400 &&
+  !id.includes("..") &&
+  !/[?#\\]/.test(id);
 
-  for (let index = 0; index < photos.length; index += concurrency) {
-    const batch = photos.slice(index, index + concurrency);
-    await Promise.all(
-      batch.map(async (photo) => {
-        const publicId = String(photo.public_id)
-          .split("/")
-          .map((part) => encodeURIComponent(part))
-          .join("/");
-        const resourceType = photo.resource_type || "image";
-        const deliveryType = photo.type || "upload";
-        const response = await fetch(
-          `https://api.cloudinary.com/v1_1/${cloudName}/resources/${resourceType}/${deliveryType}/${publicId}?media_metadata=true`,
-          { headers: { Authorization: auth } },
-        );
-        if (!response.ok) return;
+const readMetadataAssets = (event) => {
+  const raw = event.queryStringParameters?.shots;
+  if (!raw) return [];
 
-        const body = await response.json();
-        metadata.set(photo.public_id, body.media_metadata || {});
-      }),
-    );
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
   }
+  if (!Array.isArray(parsed)) return [];
 
-  return metadata;
+  return parsed.slice(0, MAX_METADATA_IDS).flatMap((asset) => {
+    const id = asset?.id;
+    if (!isPublicId(id)) return [];
+    const delivery = asset.delivery;
+    return [
+      {
+        id,
+        deliveryType: DELIVERY_TYPES.has(delivery) ? delivery : "upload",
+      },
+    ];
+  });
 };
 
-const mapPhoto = (photo, cloudName, embeddedById) => {
+// Camera and date live on each asset, not in the search index. The lightbox
+// asks for the open photo instead of loading this for the whole library.
+const shotMetadataFor = async (assets, cloudName, auth) => {
+  let complete = true;
+  const shots = await Promise.all(
+    assets.map(async (asset) => {
+      const publicId = asset.id
+        .split("/")
+        .map((part) => encodeURIComponent(part))
+        .join("/");
+      const empty = { id: asset.id, camera: "", takenOn: "" };
+
+      try {
+        const response = await fetch(
+          `https://api.cloudinary.com/v1_1/${cloudName}/resources/image/${asset.deliveryType}/${publicId}?media_metadata=true`,
+          { headers: { Authorization: auth } },
+        );
+        if (!response.ok) {
+          complete = false;
+          return empty;
+        }
+
+        const body = await response.json();
+        const embedded = body.media_metadata || {};
+        return {
+          id: asset.id,
+          camera: cameraLabel(embedded),
+          takenOn: takenOnLabel(embedded),
+        };
+      } catch {
+        complete = false;
+        return empty;
+      }
+    }),
+  );
+
+  return { shots, complete };
+};
+
+const mapPhoto = (photo, cloudName) => {
   const custom = photo.context?.custom || photo.context;
-  const embedded = embeddedById.get(photo.public_id) || photo.image_metadata;
+  const embedded = photo.image_metadata;
 
   return {
+    id: photo.public_id,
+    deliveryType: photo.type || "upload",
     fullUrl: `https://res.cloudinary.com/${cloudName}/image/upload/${GALLERY_FULL_TRANSFORM}/${photo.public_id}`,
     thumbUrl: `https://res.cloudinary.com/${cloudName}/image/upload/${GALLERY_THUMB_TRANSFORM}/${photo.public_id}`,
     width: photo.width,
@@ -120,65 +169,91 @@ const mapPhoto = (photo, cloudName, embeddedById) => {
   };
 };
 
-exports.handler = async () => {
+const jsonResponse = (statusCode, body, headers = NO_STORE) => ({
+  statusCode,
+  headers,
+  body: JSON.stringify(body),
+});
+
+const cloudinaryAuth = () => {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
   const apiKey = process.env.CLOUDINARY_API_KEY;
   const apiSecret = process.env.CLOUDINARY_API_SECRET;
 
-  if (!cloudName || !apiKey || !apiSecret) {
-    return {
-      statusCode: 500,
-      headers: { "Cache-Control": "no-store" },
-      body: JSON.stringify({ error: "Missing Cloudinary configuration" }),
-    };
+  if (!cloudName || !apiKey || !apiSecret) return null;
+
+  return {
+    cloudName,
+    auth: `Basic ${Buffer.from(`${apiKey}:${apiSecret}`).toString("base64")}`,
+  };
+};
+
+const libraryPage = async (cursor, cloudName, auth) => {
+  const response = await fetch(
+    `https://api.cloudinary.com/v1_1/${cloudName}/resources/search`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: auth,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        expression: `asset_folder="${PHOTO_FOLDER.replaceAll('"', '\\"')}" AND resource_type:image`,
+        sort_by: [{ created_at: "desc" }],
+        max_results: LIBRARY_PAGE_SIZE,
+        with_field: ["context"],
+        ...(cursor ? { next_cursor: cursor } : {}),
+      }),
+    },
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    return jsonResponse(response.status, {
+      error: data.error?.message || "Cloudinary request failed",
+    });
   }
 
+  const photos = (data.resources || []).map((photo) => mapPhoto(photo, cloudName));
+
+  return jsonResponse(
+    200,
+    { photos, nextCursor: data.next_cursor || "" },
+    CACHE_HEADERS,
+  );
+};
+
+const metadataPage = async (assets, cloudName, auth) => {
+  const { shots, complete } = await shotMetadataFor(assets, cloudName, auth);
+  return jsonResponse(200, shots, complete ? CACHE_HEADERS : NO_STORE);
+};
+
+exports.handler = async (event) => {
+  const credentials = cloudinaryAuth();
+  if (!credentials) {
+    return jsonResponse(500, { error: "Missing Cloudinary configuration" });
+  }
+
+  const { cloudName, auth } = credentials;
+  const shotsQuery = event.queryStringParameters?.shots;
+
   try {
-    const auth = `Basic ${Buffer.from(`${apiKey}:${apiSecret}`).toString("base64")}`;
-    const response = await fetch(
-      `https://api.cloudinary.com/v1_1/${cloudName}/resources/search`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: auth,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          expression: `asset_folder="${PHOTO_FOLDER.replaceAll('"', '\\"')}" AND resource_type:image`,
-          max_results: 100,
-          with_field: ["context", "image_metadata"],
-        }),
-      },
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      return {
-        statusCode: response.status,
-        headers: { "Cache-Control": "no-store" },
-        body: JSON.stringify({
-          error: data.error?.message || "Cloudinary request failed",
-        }),
-      };
+    if (shotsQuery) {
+      const assets = readMetadataAssets(event);
+      if (!assets.length) {
+        return jsonResponse(400, { error: "Invalid shot request" });
+      }
+      return await metadataPage(assets, cloudName, auth);
     }
 
-    const resources = data.resources || [];
-    const embeddedById = await embeddedMetadataFor(resources, cloudName, auth);
-    const photos = resources.map((photo) =>
-      mapPhoto(photo, cloudName, embeddedById),
-    );
+    const cursor = event.queryStringParameters?.cursor || "";
+    if (cursor && !CURSOR_PATTERN.test(cursor)) {
+      return jsonResponse(400, { error: "Invalid page cursor" });
+    }
 
-    return {
-      statusCode: 200,
-      headers: CACHE_HEADERS,
-      body: JSON.stringify(photos),
-    };
+    return await libraryPage(cursor, cloudName, auth);
   } catch (error) {
-    return {
-      statusCode: 500,
-      headers: { "Cache-Control": "no-store" },
-      body: JSON.stringify({ error: error.message }),
-    };
+    return jsonResponse(500, { error: error.message });
   }
 };
