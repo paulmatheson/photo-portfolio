@@ -1,6 +1,7 @@
 import { animateEntrance } from "./pageIntro.js";
 
 const GALLERY_BATCH_SIZE = 12;
+const LIBRARY_PAGE_LIMIT = 10;
 // Matches the c_limit width used for thumbUrl in functions/getPhotos.js.
 const GALLERY_THUMB_MAX_WIDTH = 600;
 
@@ -284,6 +285,15 @@ const buildCategoryIndex = (photos) => {
     .map(([key, label]) => ({ key, label }));
 };
 
+const parseLibraryPage = (payload) => {
+  if (Array.isArray(payload)) return { photos: payload, nextCursor: "" };
+
+  return {
+    photos: Array.isArray(payload?.photos) ? payload.photos : [],
+    nextCursor: typeof payload?.nextCursor === "string" ? payload.nextCursor : "",
+  };
+};
+
 const renderCategoryIndex = (categories) => {
   if (!categories.length) return "";
 
@@ -310,17 +320,16 @@ const renderCategoryIndex = (categories) => {
 async function init() {
   try {
     const response = await fetch("/.netlify/functions/getPhotos");
-    const photos = await response.json();
+    const payload = await response.json();
 
     if (!response.ok) {
       throw new Error(
-        photos.error || `Photo request failed with ${response.status}`,
+        payload.error || `Photo request failed with ${response.status}`,
       );
     }
 
-    if (!Array.isArray(photos)) {
-      throw new Error("Photo response was not an array");
-    }
+    const firstPage = parseLibraryPage(payload);
+    const photos = firstPage.photos;
 
     const grid = document.querySelector(".grid");
     const loadMoreButton = document.getElementById("load-more-photos");
@@ -334,12 +343,15 @@ async function init() {
       throw new Error("Gallery layout libraries did not load");
     }
 
-    const enrichedPhotos = photos.map((photo) => {
+    const enrichPhoto = (photo) => {
       const parsed = parseCaption(photo.title);
       const category = parseCategory(photo.category);
 
       return {
         ...photo,
+        id: photo.id || "",
+        deliveryType: photo.deliveryType || "upload",
+        needsShotMetadata: Boolean(photo.id),
         meta: {
           ...parsed,
           year: parsed.year || "Unknown",
@@ -348,18 +360,50 @@ async function init() {
           thumbSize: getThumbSize(photo),
         },
       };
-    });
+    };
 
-    if (photoIndex) {
+    const enrichedPhotos = photos.map(enrichPhoto);
+    const knownIds = new Set(
+      enrichedPhotos.map((photo) => photo.id).filter(Boolean),
+    );
+    let categorySignature = "";
+
+    const syncCategoryIndex = () => {
+      if (!photoIndex) return;
+
       const categories = buildCategoryIndex(enrichedPhotos);
-      const showIndex = categories.length > 0;
-
-      photoIndex.innerHTML = showIndex ? renderCategoryIndex(categories) : "";
-      photoIndex.hidden = !showIndex;
-      if (showIndex) {
-        animateEntrance(photoIndex.querySelectorAll(".photo-index-button"));
+      const signature = categories.map((category) => category.key).join("|");
+      if (!categories.length) {
+        categorySignature = "";
+        photoIndex.innerHTML = "";
+        photoIndex.hidden = true;
+        return;
       }
-    }
+
+      if (signature === categorySignature) return;
+
+      const previous = new Set(
+        categorySignature ? categorySignature.split("|") : [],
+      );
+      const activeKey =
+        photoIndex.querySelector(".photo-index-button.is-active")?.dataset
+          .category || "";
+      categorySignature = signature;
+      photoIndex.innerHTML = renderCategoryIndex(categories);
+      photoIndex.hidden = false;
+      if (activeKey) {
+        photoIndex
+          .querySelector(`[data-category="${CSS.escape(activeKey)}"]`)
+          ?.classList.add("is-active");
+      }
+
+      const fresh = [
+        ...photoIndex.querySelectorAll(".photo-index-button"),
+      ].filter((button) => !previous.has(button.dataset.category));
+      if (fresh.length) animateEntrance(fresh);
+    };
+
+    syncCategoryIndex();
 
     let visiblePhotoCount = Math.min(GALLERY_BATCH_SIZE, enrichedPhotos.length);
     let galleryLayout;
@@ -401,6 +445,9 @@ async function init() {
       const categoryAttr = categoryKey
         ? ` data-category="${escapeAttr(categoryKey)}"`
         : "";
+      const idAttr = photo.id
+        ? ` data-photo-id="${escapeAttr(photo.id)}"`
+        : "";
       const loadingAttr = eager ? "" : ' loading="lazy"';
       // Intrinsic dimensions let the browser reserve the final height before
       // the image downloads, so masonry positions items once and never shifts.
@@ -412,7 +459,7 @@ async function init() {
         <a
           class="grid-item"
           data-src="${photo.fullUrl}"
-          data-sub-html="${escapeAttr(plaqueHtml(photo))}"${categoryAttr}
+          data-sub-html="${escapeAttr(plaqueHtml(photo))}"${categoryAttr}${idAttr}
         >
           <span class="grid-item-body">
             <img src="${photo.thumbUrl}"${sizeAttrs}${loadingAttr} decoding="async" alt="${escapeAttr(photo.alt || caption)}" />
@@ -555,6 +602,129 @@ async function init() {
       relayoutOnLoad(newItems);
     };
 
+    let categoryRefreshChain = Promise.resolve();
+    let categoryRefreshQueued = false;
+
+    const lightboxIsOpen = () =>
+      Boolean(document.querySelector(".photo-lightbox.lg-show"));
+
+    const patchPhotoPlaque = (photo) => {
+      const html = plaqueHtml(photo);
+      const item = photo.id
+        ? grid.querySelector(`[data-photo-id="${CSS.escape(photo.id)}"]`)
+        : null;
+      if (item) item.setAttribute("data-sub-html", html);
+
+      const items = galleryLightbox?.galleryItems;
+      const index = item ? Array.from(grid.children).indexOf(item) : -1;
+      if (items && index >= 0 && items[index]) items[index].subHtml = html;
+
+      if (index < 0 || galleryLightbox?.index !== index || !lightboxIsOpen()) {
+        return;
+      }
+
+      const plaque = photoPlaque();
+      if (!plaque) return;
+      plaque.innerHTML = html;
+      placePhotoPlaque();
+    };
+
+    const shotRequests = new Map();
+
+    const loadShotMetadata = (photo) => {
+      if (!photo?.id || !photo.needsShotMetadata) return;
+      if (shotRequests.has(photo.id)) return;
+
+      const params = new URLSearchParams({
+        shots: JSON.stringify([
+          { id: photo.id, delivery: photo.deliveryType || "upload" },
+        ]),
+      });
+
+      const request = fetch(`/.netlify/functions/getPhotos?${params}`)
+        .then(async (shotResponse) => {
+          const updates = await shotResponse.json();
+          if (!shotResponse.ok || !Array.isArray(updates)) {
+            shotRequests.delete(photo.id);
+            return;
+          }
+
+          photo.needsShotMetadata = false;
+          const update = updates.find((item) => item.id === photo.id);
+          if (!update) return;
+          photo.camera = update.camera || "";
+          photo.takenOn = update.takenOn || "";
+          if (photo.camera || photo.takenOn) patchPhotoPlaque(photo);
+        })
+        .catch((error) => {
+          shotRequests.delete(photo.id);
+          console.error("Error loading photo details:", error.message);
+        });
+
+      shotRequests.set(photo.id, request);
+    };
+
+    const loadOpenShotMetadata = () => {
+      const item = grid.children[galleryLightbox?.index];
+      const photo = enrichedPhotos.find((entry) => entry.id === item?.dataset.photoId);
+      if (photo) loadShotMetadata(photo);
+    };
+
+    const refreshActiveCategory = (incoming) => {
+      if (activeFilter === "*") return;
+      if (
+        incoming &&
+        !incoming.some((photo) => photo.meta.categoryKey === activeFilter)
+      ) {
+        return;
+      }
+
+      if (lightboxIsOpen()) {
+        categoryRefreshQueued = true;
+        return;
+      }
+
+      categoryRefreshQueued = false;
+      categoryRefreshChain = categoryRefreshChain.then(() => {
+        if (activeFilter === "*") return;
+        return rebuildGallery(getPhotosForCategory(activeFilter));
+      });
+    };
+
+    const loadFollowingPages = async (cursor) => {
+      let next = cursor;
+      let pages = 0;
+
+      while (next && pages < LIBRARY_PAGE_LIMIT) {
+        pages += 1;
+        const pageResponse = await fetch(
+          `/.netlify/functions/getPhotos?cursor=${encodeURIComponent(next)}`,
+        );
+        const pagePayload = await pageResponse.json();
+        if (!pageResponse.ok) {
+          throw new Error(
+            pagePayload.error ||
+              `Photo request failed with ${pageResponse.status}`,
+          );
+        }
+
+        const page = parseLibraryPage(pagePayload);
+        const incoming = page.photos
+          .filter((photo) => photo.id && !knownIds.has(photo.id))
+          .map(enrichPhoto);
+        incoming.forEach((photo) => knownIds.add(photo.id));
+
+        if (incoming.length) {
+          enrichedPhotos.push(...incoming);
+          syncCategoryIndex();
+          updateLoadMoreButton();
+          refreshActiveCategory(incoming);
+        }
+
+        next = page.nextCursor;
+      }
+    };
+
     grid.innerHTML = enrichedPhotos
       .slice(0, visiblePhotoCount)
       .map((photo) => getPhotoMarkup(photo))
@@ -608,8 +778,26 @@ async function init() {
       hidePhotoTitle();
       placeSoon();
     });
-    grid.addEventListener("lgAfterOpen", settleTitle);
-    grid.addEventListener("lgAfterSlide", settleTitle);
+    grid.addEventListener("lgAfterClose", () => {
+      if (!categoryRefreshQueued || activeFilter === "*") {
+        categoryRefreshQueued = false;
+        return;
+      }
+
+      categoryRefreshQueued = false;
+      categoryRefreshChain = categoryRefreshChain.then(() => {
+        if (activeFilter === "*") return;
+        return rebuildGallery(getPhotosForCategory(activeFilter));
+      });
+    });
+    grid.addEventListener("lgAfterOpen", () => {
+      settleTitle();
+      loadOpenShotMetadata();
+    });
+    grid.addEventListener("lgAfterSlide", () => {
+      settleTitle();
+      loadOpenShotMetadata();
+    });
     grid.addEventListener("lgSlideItemLoad", settleTitle);
     grid.addEventListener("lgContainerResize", placeSoon);
 
@@ -632,6 +820,12 @@ async function init() {
 
     loadMoreButton?.addEventListener("click", appendNextPhotos);
     updateLoadMoreButton();
+
+    if (firstPage.nextCursor) {
+      loadFollowingPages(firstPage.nextCursor).catch((error) => {
+        console.error("Error loading the rest of the library:", error.message);
+      });
+    }
   } catch (error) {
     console.error("Error loading Cloudinary photos:", error.message);
   }
