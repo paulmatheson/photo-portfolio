@@ -53,7 +53,7 @@ html[data-theme="dark"]:has(.photo-page) {
   background: #161311;
 }
 
-/* Navigation — small centered links, theme control at the right edge */
+/* Navigation — small centered links, Instagram icon, theme control at the right edge */
 
 .photo-page nav.photo-nav {
   position: relative;
@@ -77,7 +77,7 @@ html[data-theme="dark"]:has(.photo-page) {
 
 .photo-nav-link {
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
   line-height: 1;
   letter-spacing: 0.01em;
@@ -92,6 +92,29 @@ html[data-theme="dark"]:has(.photo-page) {
 
 .photo-nav-link:hover {
   color: var(--photo-muted);
+}
+
+.photo-nav-social {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  padding: 0.4rem;
+  margin: -0.4rem;
+}
+
+.photo-nav-social svg {
+  display: block;
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.photo-nav-social-dot {
+  fill: currentColor;
+  stroke: none;
 }
 
 .photo-nav-theme {
